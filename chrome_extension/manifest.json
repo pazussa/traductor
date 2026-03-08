@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "Live Text Bridge",
+  "version": "1.0.0",
+  "description": "Captura texto visible tipo captions/transcript en pestañas de Chrome y lo envia al bridge local.",
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "<all_urls>",
+    "http://127.0.0.1:8765/*",
+    "http://localhost:8765/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_title": "Live Text Bridge (click para ON/OFF)"
+  }
+}
+
