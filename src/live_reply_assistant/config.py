@@ -49,6 +49,11 @@ class Settings:
     suggestion_interval_sec: float
     context_window_chars: int
     min_query_chars: int
+    ocr_monitor: int
+    ocr_region: str
+    ocr_interval_sec: float
+    ocr_transcript_interval_sec: float
+    transcript_delay_sec: float
 
 
 def load_settings(env_file: str | None = None) -> Settings:
@@ -99,4 +104,43 @@ def load_settings(env_file: str | None = None) -> Settings:
         suggestion_interval_sec=_env_float("SUGGESTION_INTERVAL_SEC", 1.8),
         context_window_chars=_env_int("CONTEXT_WINDOW_CHARS", 1400),
         min_query_chars=_env_int("MIN_QUERY_CHARS", 25),
+        ocr_monitor=_env_int("OCR_MONITOR", 1),
+        ocr_region=os.getenv("OCR_REGION", "").strip(),
+        ocr_interval_sec=_env_float("OCR_INTERVAL_SEC", 0.32),
+        ocr_transcript_interval_sec=_env_float("OCR_TRANSCRIPT_INTERVAL_SEC", 0.18),
+        transcript_delay_sec=_env_float("TRANSCRIPT_DELAY_SEC", 5.0),
     )
+
+
+def persist_env_values(
+    updates: dict[str, str],
+    *,
+    env_file: str | None = None,
+) -> None:
+    env_path = Path(env_file) if env_file else Path(".env")
+    if env_path.exists():
+        lines = env_path.read_text(encoding="utf-8").splitlines()
+    else:
+        lines = []
+
+    consumed = set()
+    rendered: list[str] = []
+    for line in lines:
+        if "=" not in line or line.lstrip().startswith("#"):
+            rendered.append(line)
+            continue
+
+        key, _, _ = line.partition("=")
+        key = key.strip()
+        if key in updates:
+            rendered.append(f"{key}={updates[key]}")
+            consumed.add(key)
+        else:
+            rendered.append(line)
+
+    for key, value in updates.items():
+        if key not in consumed:
+            rendered.append(f"{key}={value}")
+
+    payload = "\n".join(rendered).rstrip() + "\n"
+    env_path.write_text(payload, encoding="utf-8")

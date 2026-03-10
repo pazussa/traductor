@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from openai import OpenAI
 
-from live_reply_assistant.rag.vector_store import RetrievedChunk
+if TYPE_CHECKING:
+    from live_reply_assistant.rag.vector_store import RetrievedChunk
 
 
 @dataclass(slots=True)
@@ -92,7 +94,7 @@ class GroqReplyGenerator:
         self,
         *,
         live_context: str,
-        retrieved_chunks: list[RetrievedChunk],
+        retrieved_chunks: list["RetrievedChunk"],
         style: str,
     ) -> list[str]:
         selected_chunks = self._select_chunks_for_prompt(
@@ -163,6 +165,83 @@ class GroqReplyGenerator:
         )
         raw_output = (completion.choices[0].message.content or "").strip()
         return self._parse_options(raw_output)
+
+    def summarize_context(
+        self,
+        *,
+        live_context: str,
+        max_words: int = 20,
+    ) -> str:
+        compact = " ".join(live_context.split())
+        if not compact:
+            return ""
+
+        messages = [
+            {
+                "role": "system",
+                "content": (
+                    "You compress live caption context into one short paste-ready sentence.\n"
+                    "Use simple words and keep only the key topic, intent, names, numbers, and latest ask.\n"
+                    "Write in the same language as the input.\n"
+                    "Do not add advice, bullets, quotes, labels, or markdown."
+                ),
+            },
+            {
+                "role": "user",
+                "content": (
+                    f"Live caption context:\n{compact}\n\n"
+                    f"Return one concise summary with at most {max_words} words."
+                ),
+            },
+        ]
+
+        completion = self._client.chat.completions.create(
+            model=self._config.model,
+            messages=messages,
+            temperature=min(self._config.temperature, 0.2),
+            max_tokens=min(self._config.max_tokens, 72),
+        )
+        return (completion.choices[0].message.content or "").strip()
+
+    def transcribe_ocr_context(
+        self,
+        *,
+        live_context: str,
+        max_words: int = 80,
+    ) -> str:
+        compact = " ".join(live_context.split())
+        if not compact:
+            return ""
+
+        messages = [
+            {
+                "role": "system",
+                "content": (
+                    "You clean noisy OCR captions into a faithful transcript.\n"
+                    "Keep the same language as the input.\n"
+                    "Fix only obvious OCR mistakes, broken spacing, and split words when the correction is highly likely.\n"
+                    "Do not summarize.\n"
+                    "Do not answer.\n"
+                    "Do not add explanations, labels, bullets, or markdown.\n"
+                    "Return only the cleaned transcript."
+                ),
+            },
+            {
+                "role": "user",
+                "content": (
+                    f"Noisy OCR caption block:\n{compact}\n\n"
+                    f"Return one cleaned transcript with at most {max_words} words."
+                ),
+            },
+        ]
+
+        completion = self._client.chat.completions.create(
+            model=self._config.model,
+            messages=messages,
+            temperature=min(self._config.temperature, 0.12),
+            max_tokens=min(self._config.max_tokens, max(96, max_words * 2)),
+        )
+        return (completion.choices[0].message.content or "").strip()
 
     def _target_word_range(self, style: str) -> tuple[int, int]:
         lowered = style.lower()

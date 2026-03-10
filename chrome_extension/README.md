@@ -16,6 +16,18 @@ This extension captures visible caption/transcript-like text from webpages and f
    - `http://127.0.0.1:8765/caption`
 3. Click the extension icon to toggle ON/OFF (badge shows `ON` or `OFF`).
 
+## Important limitation (Chrome Live Caption)
+
+Chrome's accessibility "Live Caption" is browser UI, not webpage DOM.
+Because of that, this extension cannot read that overlay directly.
+It only captures caption/transcript text rendered inside the webpage itself.
+
+If you need Chrome Live Caption overlay text, use the app mode:
+
+`python scripts/run_realtime.py --capture-source screen_ocr`
+
+which performs OCR over a screen region instead of webpage DOM extraction.
+
 ## Optional settings (advanced)
 
 The extension stores these keys in `chrome.storage.local`:
@@ -25,4 +37,3 @@ The extension stores these keys in `chrome.storage.local`:
 - `bridge_token` (string)
 
 You can change them from the service worker console if needed.
-

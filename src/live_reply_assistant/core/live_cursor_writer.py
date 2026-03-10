@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import ctypes
+import os
 import re
 import sys
 import threading
 import time
+import unicodedata
 from collections import deque
 from dataclasses import dataclass
 from queue import Empty, Queue
@@ -108,8 +110,17 @@ class LiveCursorWriter:
     _NON_ALNUM_PATTERN = re.compile(r"[^\w\s]")
 
     def __init__(self, config: LiveCursorWriterConfig) -> None:
-        if sys.platform != "win32":
-            raise RuntimeError("El modo --livecursor solo esta soportado en Windows.")
+        self._platform = self._resolve_platform()
+        self._x11_controller = None
+        if self._platform == "linux_x11":
+            try:
+                from pynput.keyboard import Controller
+            except ImportError as exc:
+                raise RuntimeError(
+                    "El modo de transcript requiere `pynput` en Linux/X11."
+                ) from exc
+            self._x11_controller = Controller()
+
         self._config = config
         self._queue: Queue[str] = Queue()
         self._context = ""
@@ -237,17 +248,75 @@ class LiveCursorWriter:
         if not text:
             return True
 
-        target = self._get_focus_hwnd()
-        if self._focus_on_own_console(target):
+        if self._platform == "win32":
+            target = self._get_focus_hwnd()
+            if self._focus_on_own_console(target):
+                return False
+
+            if self._type_unicode_sendinput(text):
+                return True
+
+            if not self._set_clipboard_text(text):
+                return False
+
+            return self._paste_with_ctrl_v()
+
+        if self._platform == "linux_x11":
+            return self._type_linux_x11(text)
+
+        return False
+
+    @staticmethod
+    def _resolve_platform() -> str:
+        if sys.platform == "win32":
+            return "win32"
+        if sys.platform.startswith("linux") and os.getenv("DISPLAY"):
+            return "linux_x11"
+        raise RuntimeError(
+            "El modo transcript solo esta soportado en Windows o Linux/X11."
+        )
+
+    def _type_linux_x11(self, text: str) -> bool:
+        controller = self._x11_controller
+        if controller is None:
             return False
 
-        if self._type_unicode_sendinput(text):
+        try:
+            if text.isascii():
+                controller.type(text)
+                return True
+        except Exception:
+            pass
+
+        try:
+            for ch in text:
+                controller.type(self._normalize_char_for_x11(ch))
             return True
-
-        if not self._set_clipboard_text(text):
+        except Exception:
             return False
 
-        return self._paste_with_ctrl_v()
+    @staticmethod
+    def _normalize_char_for_x11(ch: str) -> str:
+        substitutions = {
+            "¿": "?",
+            "¡": "!",
+            "\u2018": "'",
+            "\u2019": "'",
+            "\u201c": '"',
+            "\u201d": '"',
+            "\u2013": "-",
+            "\u2014": "-",
+            "\xa0": " ",
+        }
+        if ch in substitutions:
+            return substitutions[ch]
+
+        if ch.isascii():
+            return ch
+
+        normalized = unicodedata.normalize("NFKD", ch)
+        ascii_only = normalized.encode("ascii", "ignore").decode("ascii")
+        return ascii_only or " "
 
     def _type_unicode_sendinput(self, text: str) -> bool:
         units = self._utf16_units(text)

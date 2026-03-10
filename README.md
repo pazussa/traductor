@@ -1,4 +1,4 @@
-# Traductor en Tiempo Real con RAG + Groq (sin OCR / sin audio local)
+# Traductor en Tiempo Real con RAG + Groq
 
 Proyecto para:
 
@@ -9,9 +9,9 @@ Proyecto para:
 
 ## Arquitectura actual
 
-- Ya no usa OCR.
-- Ya no usa STT/audio local.
-- Fuente unica de texto: `Chrome Text Bridge` (HTTP local).
+- Fuente de texto por extension: `Chrome Text Bridge` (HTTP local).
+- Fuente de texto opcional: OCR de una region de pantalla (`--capture-source screen_ocr`).
+- No usa STT/audio local por defecto.
 
 La extension de Chrome envia lineas detectadas (captions/transcript visibles en paginas) al endpoint local:
 
@@ -23,6 +23,7 @@ La extension de Chrome envia lineas detectadas (captions/transcript visibles en 
 1. Python 3.11+.
 2. API key de Groq.
 3. Google Chrome.
+4. Para el selector visual OCR en Linux: `python3-tk`.
 
 ## Instalacion
 
@@ -61,25 +62,35 @@ Referencia adicional: `chrome_extension/README.md`.
 
 ## 3) Ejecutar asistente
 
-Modo normal:
+Calibrar y guardar la region OCR de captions:
+
+```powershell
+python scripts/run_realtime.py --select
+```
+
+Modo normal realtime con RAG + Groq:
 
 ```powershell
 python scripts/run_realtime.py --style professional
 ```
 
-Modo `--live` (solo sugerencias, mostrar con Enter):
+Modo `--live`:
 
 ```powershell
 python scripts/run_realtime.py --style professional --live
 ```
 
-Modo `--livecursor` (escritura automatica en cursor):
+Muestra solo las respuestas sugeridas. Presiona `Enter` para revelar la ultima sugerencia calculada.
+
+Modo `--transcript`:
 
 ```powershell
-python scripts/run_realtime.py --livecursor
+python scripts/run_realtime.py --transcript
 ```
 
-`--livecursor` muestra una cuenta regresiva fija de 5 segundos al inicio para que ubiques el cursor y luego queda en silencio.
+Resume con LLM el ultimo contexto OCR y lo va dejando en el portapapeles.
+Cuando haces `Ctrl + V`, pegas el contenido actual, el portapapeles se vacia y queda listo para llenarse con el siguiente resumen.
+Espera 5 segundos antes de comenzar y usa un backend OCR mas liviano para bajar RAM.
 
 ## Variables `.env`
 
@@ -120,6 +131,17 @@ MIN_QUERY_CHARS=25
 La extension corre en `<all_urls>`, por lo que aplica a cualquier pestaña/pagina web normal de Chrome.  
 No cubre paginas restringidas de Chrome como `chrome://...`.
 
+## Limitacion importante: "Subtitulado instantaneo" de Chrome
+
+El subtitulado instantaneo de accesibilidad de Chrome se renderiza como UI del navegador,
+no como DOM de la pagina web. Por esa razon, una extension de contenido no puede leer
+ese texto directamente.
+
+Opciones en este proyecto:
+
+- Flujo principal: OCR de region de pantalla sobre la zona donde aparece el subtitulado.
+- Compatibilidad heredada: el bridge de Chrome sigue existiendo internamente para captions/transcripts visibles en el DOM.
+
 ## Comandos utiles
 
 Detener proceso en cualquier modo:
@@ -127,3 +149,10 @@ Detener proceso en cualquier modo:
 ```powershell
 Ctrl + C
 ```
+
+## Flujo recomendado para captions por OCR
+
+1. `python scripts/run_realtime.py --select`
+2. `python scripts/run_realtime.py --style professional`
+3. Si solo quieres ver sugerencias a demanda: `python scripts/run_realtime.py --style professional --live`
+4. Si quieres escribir el transcript directo en el cursor: `python scripts/run_realtime.py --transcript`

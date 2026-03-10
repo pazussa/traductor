@@ -4,11 +4,12 @@ const REPEAT_GUARD_MS = 900;
 const MAX_LINE_LENGTH = 240;
 const MIN_LINE_LENGTH = 6;
 
-const CANDIDATE_SELECTORS = [
-  "[aria-live]",
-  "[role='log']",
-  "[role='status']",
-  "[role='alert']",
+const STRONG_SELECTORS = [
+  ".ytp-caption-segment",
+  ".ytp-caption-window-container",
+  "[data-testid*='caption' i]",
+  "[data-testid*='subtitle' i]",
+  "[data-testid*='transcript' i]",
   "[class*='caption' i]",
   "[class*='subtitle' i]",
   "[class*='transcript' i]",
@@ -17,7 +18,22 @@ const CANDIDATE_SELECTORS = [
   "[id*='transcript' i]",
 ];
 
+const WEAK_SELECTORS = [
+  "[aria-live]",
+  "[role='log']",
+  "[role='status']",
+  "[role='alert']",
+];
+
 const BANNED_PATTERN = /\bsubtitulado\s+instant\S{0,1}neo\b/i;
+const BANNED_LINE_PATTERNS = [
+  /^subt[ií]tulos?$/i,
+  /^captions?$/i,
+  /^transcript(?:ion)?$/i,
+  /arrastra\s+hacia\s+arriba\s+para\s+b[uú]squedas\s+m[aá]s\s+precisas/i,
+  /click\s+to\s+pause/i,
+  /click\s+to\s+play/i,
+];
 
 const recentlySent = new Map();
 
@@ -50,6 +66,8 @@ function splitUsefulLines(text) {
     .map((line) => line.replace(/\s+/g, " ").trim())
     .map((line) => line.replace(BANNED_PATTERN, " ").replace(/\s+/g, " ").trim())
     .filter((line) => line.length >= MIN_LINE_LENGTH && line.length <= MAX_LINE_LENGTH)
+    .filter((line) => line.split(/\s+/).length >= 2)
+    .filter((line) => !BANNED_LINE_PATTERNS.some((pattern) => pattern.test(line)))
     .filter((line) => /[A-Za-z]/.test(line));
 }
 
@@ -78,10 +96,10 @@ function shouldEmit(line, now) {
 }
 
 function collectCandidates() {
-  const nodes = document.querySelectorAll(CANDIDATE_SELECTORS.join(","));
+  const strongNodes = document.querySelectorAll(STRONG_SELECTORS.join(","));
   const lines = [];
 
-  for (const node of nodes) {
+  for (const node of strongNodes) {
     if (!isVisible(node)) {
       continue;
     }
@@ -92,7 +110,51 @@ function collectCandidates() {
     }
   }
 
+  if (lines.length > 0) {
+    return lines;
+  }
+
+  // Fallback for pages without explicit caption/subtitle classes.
+  const weakNodes = document.querySelectorAll(WEAK_SELECTORS.join(","));
+  for (const node of weakNodes) {
+    if (!isVisible(node) || !hasCaptionHint(node)) {
+      continue;
+    }
+    const text = node.innerText || node.textContent || "";
+    const split = splitUsefulLines(text);
+    if (split.length > 0) {
+      lines.push(...split);
+    }
+  }
+
   return lines;
+}
+
+function hasCaptionHint(element) {
+  let current = element;
+  for (let hop = 0; current && hop < 4; hop += 1) {
+    const blob = [
+      current.id || "",
+      current.className || "",
+      current.getAttribute?.("aria-label") || "",
+      current.getAttribute?.("data-testid") || "",
+      current.getAttribute?.("role") || "",
+    ]
+      .join(" ")
+      .toLowerCase();
+
+    if (
+      blob.includes("caption") ||
+      blob.includes("subtitle") ||
+      blob.includes("transcript") ||
+      blob.includes("subtitulo") ||
+      blob.includes("subtitulado")
+    ) {
+      return true;
+    }
+    current = current.parentElement;
+  }
+  return false;
 }
 
 function emitLine(line) {
@@ -123,4 +185,3 @@ function scanAndSend() {
 
 setInterval(scanAndSend, SCAN_INTERVAL_MS);
 scanAndSend();
-
